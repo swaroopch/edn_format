@@ -661,6 +661,45 @@ class EdnTest(unittest.TestCase):
         self.assertIsInstance(cat, Cat)
         self.assertEqual("Alex", cat.name)
 
+    def test_legacy_ply_kwargs_ignored(self):
+        self.assertEqual([1, 2], loads("[1 2]", debug=True, write_ply_tables=False))
+        self.assertEqual([[1], [2]], edn_parse.parse_all("[1] [2]", debug=True, write_ply_tables=False))
+
+    def test_lexer_input_and_token_interface(self):
+        lexer = edn_lex.lex()
+        lexer.input(":a 1")
+        self.assertEqual("LexToken(KEYWORD,Keyword(a),1,0)", repr(lexer.token()))
+        self.assertEqual("LexToken(INTEGER,1,1,3)", repr(lexer.token()))
+        self.assertIsNone(lexer.token())
+
+    def test_parser_edge_cases(self):
+        import decimal
+
+        self.check_parse_all([0, 1], "01")
+        self.check_parse(-26, "-0x1a")
+        self.check_parse(255, "+0xFF")
+        self.check_parse(decimal.Decimal("1e-5"), "1e-5M")
+        self.check_parse(decimal.Decimal("1.5e+2"), "1.5e+2M")
+        self.check_parse(decimal.Decimal("0"), "0M")
+        self.check_parse([1, 2], "[1 ; comment\n 2] ; eof comment")
+        self.check_parse([Keyword("a"), 1], b"[:a 1]")
+        self.check_parse(datetime.date(2020, 1, 1), '#inst #_ "bad" "2020-01-01"')
+        self.check_parse(
+            MetadataValue(ImmutableDict({Keyword("a"): 1}), Keyword("keep")),
+            "^{:a 1} #_ :skip :keep",
+        )
+
+    def test_malformed_inputs(self):
+        for bad_input in (
+            "[1 2)", "{1 2]", "(1 2}",
+            "]", "}", ")",
+            "[", "{", "(", "#{",
+            "{:a}", '"abc', r'"abc\"',
+            "`", "#1", "#:ns 1",
+        ):
+            with self.assertRaises(EDNDecodeError, msg=bad_input):
+                loads(bad_input)
+
 
 class EdnInstanceTest(unittest.TestCase):
     def test_hashing(self):

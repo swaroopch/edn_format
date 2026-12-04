@@ -6,11 +6,7 @@ from __future__ import absolute_import, division, print_function, unicode_litera
 import codecs
 import decimal
 import fractions
-import logging
 import re
-
-
-import ply.lex
 
 from .exceptions import EDNDecodeError
 from .immutable_dict import ImmutableDict
@@ -137,220 +133,201 @@ class MetadataValue(object):
         return '{}({!r}, {!r})'.format(self.__class__.__name__, self.metadata, self.value)
 
 
-# http://www.dabeaz.com/ply/ply.html
-tokens = ('WHITESPACE',
-          'CHAR',
-          'STRING',
-          'INTEGER',
-          'HEX_INTEGER',
-          'FLOAT',
-          'SYMBOLIC_VALUE',
-          'RATIO',
-          'SYMBOL',
-          'KEYWORD',
-          'VECTOR_START',
-          'VECTOR_END',
-          'LIST_START',
-          'LIST_END',
-          'MAP_START',
-          'SET_START',
-          'MAP_OR_SET_END',
-          'TAG',
-          'DISCARD_TAG',
-          'MAP_NAMESPACE_TAG',
-          'CARET')
+tokens = (
+    'WHITESPACE',
+    'CHAR',
+    'STRING',
+    'INTEGER',
+    'HEX_INTEGER',
+    'FLOAT',
+    'SYMBOLIC_VALUE',
+    'RATIO',
+    'SYMBOL',
+    'KEYWORD',
+    'VECTOR_START',
+    'VECTOR_END',
+    'LIST_START',
+    'LIST_END',
+    'MAP_START',
+    'SET_START',
+    'MAP_OR_SET_END',
+    'TAG',
+    'DISCARD_TAG',
+    'MAP_NAMESPACE_TAG',
+    'CARET',
+)
 
 PARTS = {}
 PARTS["non_nums"] = r"\w.*+!\-_?$%&=:#<>@"
 PARTS["all"] = PARTS["non_nums"] + r"\d"
 PARTS["first"] = r"\w*!_?$%&=<>@"
 PARTS["special"] = r"\-+."
-PARTS["start"] = \
-    ("("
-     "[{first}]"
-     "|"
-     "[{special}]"
-     "[{non_nums}]"
-     "|"
-     "[{special}]"
-     ")").format(**PARTS)
-SYMBOL = ("("
-          "{start}"
-          "[{all}]*"
-          r"\/"
-          "[{all}]+"
-          "|"
-          r"\/"
-          "|"
-          "{start}"
-          "[{all}]*"
-          ")").format(**PARTS)
-KEYWORD = (":"
-           "("
-           "[{all}]+"
-           r"\/"
-           "[{all}]+"
-           "|"
-           "[{all}]+"
-           ")").format(**PARTS)
-TAG = (r"\#"
-       r"[a-zA-Z]"  # https://github.com/edn-format/edn/issues/30#issuecomment-8540641
-       "("
-       "[{all}]*"
-       r"\/"
-       "[{all}]+"
-       "|"
-       "[{all}]*"
-       ")").format(**PARTS)
+PARTS["start"] = (
+    "(?:[{first}]|[{special}][{non_nums}]|[{special}])"
+).format(**PARTS)
 
-DISCARD_TAG = r"\#\_"
+SYMBOL = (
+    r"(?:{start}[{all}]*\/[{all}]+|\/|{start}[{all}]*)"
+).format(**PARTS)
+KEYWORD = r":(?:[{all}]+\/[{all}]+|[{all}]+)".format(**PARTS)
+# https://github.com/edn-format/edn/issues/30#issuecomment-8540641
+TAG = r"#[a-zA-Z](?:[{all}]*\/[{all}]+|[{all}]*)".format(**PARTS)
 # https://clojure.org/reference/reader#_maps
-MAP_NAMESPACE_TAG = "#:[{all}]+".format(**PARTS)
+MAP_NAMESPACE_TAG = r"#:[{all}]+".format(**PARTS)
 
-t_VECTOR_START = r'\['
-t_VECTOR_END = r'\]'
-t_LIST_START = r'\('
-t_LIST_END = r'\)'
-t_MAP_START = r'\{'
-t_SET_START = r'\#\{'
-t_MAP_OR_SET_END = r'\}'
-t_CARET = r'\^'
-t_ignore = ''.join([" ", "\t", "\n", ","])
+_SYMBOLIC_VALUES = {
+    "##Inf": float("inf"),
+    "##-Inf": float("-inf"),
+    "##NaN": float("nan"),
+}
 
+_WHITESPACE_CHARS = {
+    r"\newline": Char("\n"),
+    r"\return": Char("\r"),
+    r"\space": Char(" "),
+    r"\tab": Char("\t"),
+}
 
-def t_SYMBOLIC_VALUE(t):
-    # https://clojure.org/reference/reader#_symbolic_values
-    r"\#\#(-Inf|Inf|NaN)"
-    t.value = {"##Inf": float("inf"),
-               "##-Inf": float("-inf"),
-               "##NaN": float("nan")}[t.value]
-    return t
-
-
-def t_WHITESPACE(t):
-    r"(\\newline)|(\\return)|(\\space)|(\\tab)"
-    if t.value == r"\newline":
-        t.value = Char("\n")
-    elif t.value == r"\return":
-        t.value = Char("\r")
-    elif t.value == r"\space":
-        t.value = Char(" ")
-    elif t.value == r"\tab":
-        t.value = Char("\t")
-
-    return t
+_SPECIAL_SYMBOLS = {
+    "nil": None,
+    "true": True,
+    "false": False,
+}
 
 
-def t_CHAR(t):
-    # uXXXX hex code or from "!" to "~" = all printable ASCII chars except the space
-    # or unicode word chars
-    r"(\\u[0-9A-Fa-f]{4}|\\[!-~\w])"
-    t.value = Char(t.value[1]
-                   if len(t.value) == 2
-                   else _bytes(t.value).decode('raw_unicode_escape'))
-    return t
+class LexToken(object):
+    __slots__ = ('type', 'value', 'lineno', 'lexpos')
+
+    def __init__(self, token_type, value, lineno, lexpos):
+        self.type = token_type
+        self.value = value
+        self.lineno = lineno
+        self.lexpos = lexpos
+
+    def __repr__(self):
+        return 'LexToken({},{!r},{},{})'.format(
+            self.type, self.value, self.lineno, self.lexpos)
 
 
-def t_STRING(t):
-    r'"([^"\\]*(\\.[^"\\]*)*)"'
-    t.value = t.value[1:-1]
-    t.value = decode_escapes(t.value)
-    return t
+def _convert_char(value):
+    return Char(value[1] if len(value) == 2
+                else _bytes(value).decode('raw_unicode_escape'))
 
 
-def t_FLOAT(t):
-    r"""[+-]?\d+(?:(?:\.\d+([eE][+-]?\d+)?|[eE][+-]?\d+)M?|M)"""
-    e_value = 0
-    if 'e' in t.value or 'E' in t.value:
-        matches = re.search(r'[eE]([+-]?\d+)M?$', t.value)
-        if matches is None:
-            raise EDNDecodeError('Invalid float : {}'.format(t.value))
-        e_value = int(matches.group(1))
-    if t.value.endswith('M'):
-        ctx = decimal.getcontext()
-        t.value = decimal.Decimal(t.value[:-1]) * ctx.power(1, e_value)
-    else:
-        t.value = float(t.value) * pow(1, e_value)
-    return t
+def _convert_float(value):
+    if value.endswith('M'):
+        return decimal.Decimal(value[:-1])
+    return float(value)
 
 
-def t_RATIO(t):
-    r"""-?\d+/\d+"""
-    numerator, denominator = t.value.split("/", 1)
-    t.value = fractions.Fraction(int(numerator), int(denominator))
-    return t
+def _convert_ratio(value):
+    numerator, denominator = value.split("/", 1)
+    return fractions.Fraction(int(numerator), int(denominator))
 
 
-def t_INTEGER(t):
-    # "No integer other than 0 may begin with 0."
-    # https://github.com/edn-format/edn#integers
-    r"""[+-]?(?:0(?!x)|[1-9]\d*)N?"""
-    if t.value.endswith('N'):
-        t.value = t.value[:-1]
-    t.value = int(t.value)
-    return t
+def _convert_integer(value):
+    return int(value[:-1] if value.endswith('N') else value)
 
 
-def t_HEX_INTEGER(t):
-    r"""[+-]?0x[0-9A-Fa-f]+"""
-    t.value = int(t.value, 16)
-    return t
+def _convert_symbol(value):
+    if value in _SPECIAL_SYMBOLS:
+        return _SPECIAL_SYMBOLS[value]
+    return Symbol(value)
 
 
-def t_COMMENT(t):
-    r'[;][^\n]*'
-    pass  # ignore
+_CONVERTERS = {
+    'SYMBOLIC_VALUE': _SYMBOLIC_VALUES.__getitem__,
+    'WHITESPACE': _WHITESPACE_CHARS.__getitem__,
+    'CHAR': _convert_char,
+    'STRING': lambda v: decode_escapes(v[1:-1]),
+    'FLOAT': _convert_float,
+    'RATIO': _convert_ratio,
+    'INTEGER': _convert_integer,
+    'HEX_INTEGER': lambda v: int(v, 16),
+    'DISCARD_TAG': lambda v: v[1:],
+    'TAG': lambda v: v[1:],
+    'MAP_NAMESPACE_TAG': lambda v: v[2:],
+    'KEYWORD': lambda v: Keyword(v[1:]),
+    'SYMBOL': _convert_symbol,
+}
+
+# Order is significant: more specific patterns (e.g. FLOAT vs RATIO vs INTEGER,
+# WHITESPACE vs CHAR, DISCARD_TAG/MAP_NAMESPACE_TAG/SYMBOLIC_VALUE vs TAG) come first.
+_TOKEN_SPECS = (
+    ('IGNORE', r'[ \t\n,]+|;[^\n]*'),
+    ('SYMBOLIC_VALUE', r'##(?:-Inf|Inf|NaN)'),
+    ('WHITESPACE', r'\\(?:newline|return|space|tab)'),
+    ('CHAR', r'\\u[0-9A-Fa-f]{4}|\\[!-~\w]'),
+    ('STRING', r'"[^"\\]*(?:\\.[^"\\]*)*"'),
+    ('FLOAT', r'[+-]?\d+(?:(?:\.\d+(?:[eE][+-]?\d+)?|[eE][+-]?\d+)M?|M)'),
+    ('RATIO', r'-?\d+/\d+'),
+    ('INTEGER', r'[+-]?(?:0(?!x)|[1-9]\d*)N?'),
+    ('HEX_INTEGER', r'[+-]?0x[0-9A-Fa-f]+'),
+    ('DISCARD_TAG', r'#_'),
+    ('TAG', TAG),
+    ('MAP_NAMESPACE_TAG', MAP_NAMESPACE_TAG),
+    ('KEYWORD', KEYWORD),
+    ('SYMBOL', SYMBOL),
+    ('SET_START', r'#\{'),
+    ('VECTOR_START', r'\['),
+    ('VECTOR_END', r'\]'),
+    ('LIST_START', r'\('),
+    ('LIST_END', r'\)'),
+    ('MAP_START', r'\{'),
+    ('MAP_OR_SET_END', r'\}'),
+    ('CARET', r'\^'),
+)
+
+_MASTER_RE = re.compile(
+    '|'.join('(?P<{}>{})'.format(name, pat) for name, pat in _TOKEN_SPECS),
+    re.UNICODE,
+)
 
 
-@ply.lex.TOKEN(DISCARD_TAG)
-def t_DISCARD_TAG(t):
-    t.value = t.value[1:]
-    return t
+class _Lexer(object):
+    def __init__(self, text=None):
+        self._text = ''
+        self._pos = 0
+        self._lineno = 1
+        if text is not None:
+            self.input(text)
 
+    def input(self, text):
+        self._text = text
+        self._pos = 0
+        self._lineno = 1
 
-@ply.lex.TOKEN(TAG)
-def t_TAG(t):
-    t.value = t.value[1:]
-    return t
+    def token(self):
+        text = self._text
+        length = len(text)
+        while self._pos < length:
+            match = _MASTER_RE.match(text, self._pos)
+            if match is None:
+                pos = self._pos
+                raise EDNDecodeError(
+                    "Illegal character '{c}' with lexpos {p} in the area of ...{a}...".format(
+                        c=text[pos], p=pos, a=text[pos:pos + 100]))
+            kind = match.lastgroup
+            raw = match.group()
+            start = self._pos
+            lineno = self._lineno
+            self._pos = match.end()
+            if '\n' in raw:
+                self._lineno += raw.count('\n')
+            if kind == 'IGNORE':
+                continue
+            convert = _CONVERTERS.get(kind)
+            value = convert(raw) if convert is not None else raw
+            return LexToken(kind, value, lineno, start)
+        return None
 
-
-@ply.lex.TOKEN(MAP_NAMESPACE_TAG)
-def t_MAP_NAMESPACE_TAG(t):
-    t.value = t.value[2:]
-    return t
-
-
-@ply.lex.TOKEN(KEYWORD)
-def t_KEYWORD(t):
-    t.value = Keyword(t.value[1:])
-    return t
-
-
-@ply.lex.TOKEN(SYMBOL)
-def t_SYMBOL(t):
-    if t.value == "nil":
-        t.value = None
-    elif t.value == "true":
-        t.value = True
-    elif t.value == "false":
-        t.value = False
-    else:
-        t.value = Symbol(t.value)
-    return t
-
-
-def t_error(t):
-    raise EDNDecodeError(
-        "Illegal character '{c}' with lexpos {p} in the area of ...{a}...".format(
-            c=t.value[0], p=t.lexpos, a=t.value[0:100]))
+    def __iter__(self):
+        while True:
+            tok = self.token()
+            if tok is None:
+                return
+            yield tok
 
 
 def lex(text=None):
-    kwargs = {}
-    if __debug__:
-        kwargs["debug"] = True
-        kwargs["debuglog"] = logging.getLogger(__name__)
-    lex = ply.lex.lex(reflags=re.UNICODE, **kwargs)
-    if text is not None:
-        lex.input(text)
-    return lex
+    return _Lexer(text)
