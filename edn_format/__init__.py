@@ -9,6 +9,7 @@ from .exceptions import EDNDecodeError
 from .immutable_dict import ImmutableDict
 from .immutable_list import ImmutableList
 from .char import Char
+from .to_python import to_python
 
 __all__ = (
     'ImmutableList',
@@ -25,4 +26,5 @@ __all__ = (
     'loads_all',
     'remove_tag',
     'tag',
+    'to_python',
 )
