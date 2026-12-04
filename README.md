@@ -50,27 +50,12 @@ IIRC, it was related to https://github.com/edn-format/edn#rationale :
 
 ### How do I load EDN as plain Python dicts with string keys? ###
 
-`edn_format.loads()` returns immutable collections and `Keyword` objects so valid EDN (like maps used as keys, or `{:a 1 "a" 2}`) round-trips cleanly. If you want plain Python `dict`/`list` objects with string keys instead, walk the result with a short helper:
+`edn_format.loads()` returns immutable collections and `Keyword` objects so valid EDN (like maps used as keys, or `{:a 1 "a" 2}`) round-trips cleanly. If you want plain Python `dict`, `list`, and `set` objects with string keys and keyword values instead, wrap the result with `edn_format.to_python()`:
 
-```python
-import edn_format
-
-def to_python(obj):
-    if isinstance(obj, edn_format.ImmutableDict):
-        return {
-            (k.name if isinstance(k, edn_format.Keyword) else k): to_python(v)
-            for k, v in obj.items()
-        }
-    if isinstance(obj, edn_format.ImmutableList):
-        return [to_python(v) for v in obj]
-    if isinstance(obj, tuple):
-        return tuple(to_python(v) for v in obj)
-    if isinstance(obj, edn_format.Keyword):
-        return obj.name
-    return obj
-
-to_python(edn_format.loads("{:a [1 {:b :c}]}"))
-# => {'a': [1, {'b': 'c'}]}
+```pycon
+>>> import edn_format
+>>> edn_format.to_python(edn_format.loads("{:a [1 {:b :c}]}"))
+{'a': [1, {'b': 'c'}]}
 ```
 
-Adjust to taste: drop the `Keyword` branch to keep keyword values as `Keyword` objects, or split on `"/"` if you want `:ns/name` to drop its namespace. Note that stringifying keys is lossy when a map contains both `:a` and `"a"`.
+`to_python()` converts `ImmutableDict` to `dict`, `ImmutableList` to `list`, `frozenset` to `set`, `Keyword` to `str` (`:ns/name` becomes `"ns/name"`), and unwraps `MetadataValue`, while keeping compound map keys and set elements hashable. Note that converting keywords to strings is lossy when a map contains both `:a` and `"a"` (the last key wins).

@@ -12,7 +12,7 @@ from uuid import uuid4, UUID
 import pytz
 
 from edn_format import edn_lex, edn_parse, \
-    loads, dumps, Keyword, Symbol, ImmutableDict, ImmutableList, Char, \
+    loads, dumps, to_python, Keyword, Symbol, ImmutableDict, ImmutableList, Char, \
     MetadataValue, TaggedElement, add_tag, remove_tag, tag, \
     EDNDecodeError
 from edn_format.compat import _PY3, unicode
@@ -754,6 +754,62 @@ class MetadataTest(unittest.TestCase):
         # transparent comparison with the raw value
         self.assertEqual(a, [1, 2])
         self.assertNotEqual(a, [1, 2, 3])
+
+
+class ToPythonTest(unittest.TestCase):
+    def test_nested_maps_vectors_lists_and_keywords(self):
+        result = to_python(loads("{:a [1 {:b :c}] :d (:e 2)}"))
+        self.assertEqual(result, {'a': [1, {'b': 'c'}], 'd': ('e', 2)})
+        self.assertIs(type(result), dict)
+        self.assertIs(type(result['a']), list)
+        self.assertIs(type(result['a'][1]), dict)
+        self.assertIs(type(result['d']), tuple)
+
+    def test_preserve_keyword_namespaces(self):
+        result = to_python(loads("#:ns {:a :other/b}"))
+        self.assertEqual(result, {'ns/a': 'other/b'})
+        self.assertIs(type(result), dict)
+
+    def test_sets_converted_with_hashable_elements(self):
+        simple = to_python(loads("#{:a :b}"))
+        self.assertEqual(simple, {'a', 'b'})
+        self.assertIs(type(simple), set)
+
+        compound = to_python(loads("#{[1 2]}"))
+        self.assertEqual(compound, {ImmutableList([1, 2])})
+        self.assertIs(type(compound), set)
+
+    def test_compound_map_keys_stay_hashable(self):
+        result = to_python(loads("{{:x 1} :y (:k 1) :z}"))
+        self.assertIs(type(result), dict)
+        self.assertEqual(result[ImmutableDict({Keyword('x'): 1})], 'y')
+        self.assertEqual(result[('k', 1)], 'z')
+
+    def test_unwrap_metadata_value(self):
+        result = to_python(loads('^{:doc "hi"} {:a :b}'))
+        self.assertEqual(result, {'a': 'b'})
+        self.assertIs(type(result), dict)
+
+    def test_plain_python_containers_and_scalars(self):
+        obj = {
+            Keyword('list'): [Keyword('k'), Symbol('foo'), Char('x'), None, 42],
+            'set': {Keyword('s')},
+        }
+        result = to_python(obj)
+        self.assertEqual(result, {
+            'list': ['k', Symbol('foo'), Char('x'), None, 42],
+            'set': {'s'},
+        })
+        self.assertIs(type(result), dict)
+        self.assertIs(type(result['list']), list)
+        self.assertIs(type(result['set']), set)
+        self.assertIsInstance(result['list'][1], Symbol)
+        self.assertIsInstance(result['list'][2], Char)
+
+    def test_lossy_key_collision_last_wins(self):
+        result = to_python(loads('{:a 1 "a" 2}'))
+        self.assertEqual(result, {'a': 2})
+        self.assertIs(type(result), dict)
 
 
 if __name__ == "__main__":
