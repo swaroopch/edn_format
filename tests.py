@@ -700,6 +700,24 @@ class EdnTest(unittest.TestCase):
             with self.assertRaises(EDNDecodeError, msg=bad_input):
                 loads(bad_input)
 
+    def test_deep_nesting(self):
+        n = 500
+        nested_vec = loads("[" * n + "]" * n)
+        cur = nested_vec
+        for _ in range(n - 1):
+            self.assertEqual(1, len(cur))
+            cur = cur[0]
+        self.assertEqual(ImmutableList([]), cur)
+
+        nested_list = loads("(" * n + ")" * n)
+        cur = nested_list
+        for _ in range(n - 1):
+            self.assertEqual(1, len(cur))
+            cur = cur[0]
+        self.assertEqual((), cur)
+
+        self.assertEqual([1], loads("[" + "#_ " * n + "0 " * n + "1]"))
+
 
 class EdnInstanceTest(unittest.TestCase):
     def test_hashing(self):

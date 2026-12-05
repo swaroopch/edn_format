@@ -105,13 +105,64 @@ def _parse_tagged_element(tag_name, element):
         u"Don't know how to handle tag ImmutableDict({})".format(tag_name))
 
 
+_OPEN_CONTAINERS = {
+    'VECTOR_START': ('VECTOR', 'VECTOR_END'),
+    'LIST_START': ('LIST', 'LIST_END'),
+    'SET_START': ('SET', 'MAP_OR_SET_END'),
+    'MAP_START': ('MAP', 'MAP_OR_SET_END'),
+}
+
+_CLOSE_TYPES = frozenset(('VECTOR_END', 'LIST_END', 'MAP_OR_SET_END'))
+
+
+def _build_container(kind, items, extra):
+    if kind == 'VECTOR':
+        return ImmutableList(items)
+    if kind == 'LIST':
+        return tuple(items)
+    if kind == 'SET':
+        return frozenset(items)
+    if len(items) % 2 != 0:
+        raise EDNDecodeError('Even number of terms required for map')
+    pairs = ((items[i], items[i + 1]) for i in range(0, len(items), 2))
+    if extra is not None:
+        pairs = ((_apply_map_namespace_tag(extra, k), v) for k, v in pairs)
+    return ImmutableDict(pairs)
+
+
+def _deliver(frames, val):
+    while True:
+        top = frames[-1]
+        kind = top[0]
+        if kind == 'DISCARD':
+            frames.pop()
+            return
+        if kind == 'TAG':
+            frames.pop()
+            val = _parse_tagged_element(top[1], val)
+        elif kind == 'META_KEY':
+            frames[-1] = ('META_VAL', val)
+            return
+        elif kind == 'META_VAL':
+            frames.pop()
+            val = MetadataValue(metadata=top[1], value=val)
+        else:
+            top[2].append(val)
+            return
+
+
+def _close_container(tok, frames):
+    top = frames[-1]
+    if len(top) < 3 or top[1] != tok.type:
+        raise EDNDecodeError(tok)
+    kind, _, items, extra = frames.pop()
+    _deliver(frames, _build_container(kind, items, extra))
+
+
 class _Parser(object):
     def __init__(self, tokens):
         self._tokens = list(tokens)
         self._pos = 0
-
-    def _peek(self):
-        return self._tokens[self._pos] if self._pos < len(self._tokens) else None
 
     def _advance(self):
         tok = self._tokens[self._pos]
@@ -119,93 +170,41 @@ class _Parser(object):
         return tok
 
     def _expect(self, token_type):
-        tok = self._peek()
-        if tok is None:
+        if self._pos >= len(self._tokens):
             raise EDNDecodeError('EOF Reached')
+        tok = self._tokens[self._pos]
         if tok.type != token_type:
             raise EDNDecodeError(tok)
         return self._advance()
 
     def parse_all(self):
-        return self._parse_seq(end_type=None)
-
-    def _parse_seq(self, end_type):
-        items = []
-        while True:
-            tok = self._peek()
-            if tok is None:
-                if end_type is not None:
-                    raise EDNDecodeError('EOF Reached')
-                return items
-            if tok.type == end_type:
-                self._advance()
-                return items
-            if tok.type == 'DISCARD_TAG':
-                self._advance()
-                self._parse_expr()
-            else:
-                items.append(self._parse_expr())
-
-    def _parse_expr(self):
-        tok = self._peek()
-        while tok is not None and tok.type == 'DISCARD_TAG':
-            self._advance()
-            self._parse_expr()
-            tok = self._peek()
-        if tok is None:
+        frames = [('TOP', None, [], None)]
+        while self._pos < len(self._tokens):
+            self._step(self._advance(), frames)
+        if len(frames) != 1:
             raise EDNDecodeError('EOF Reached')
-        if tok.type in _LEAF_TYPES:
-            return self._advance().value
-        handler = _PREFIX_HANDLERS.get(tok.type)
-        if handler is None:
+        return frames[0][2]
+
+    def _step(self, tok, frames):
+        ttype = tok.type
+        if ttype in _LEAF_TYPES:
+            _deliver(frames, tok.value)
+        elif ttype in _OPEN_CONTAINERS:
+            kind, end_type = _OPEN_CONTAINERS[ttype]
+            frames.append((kind, end_type, [], None))
+        elif ttype in _CLOSE_TYPES:
+            _close_container(tok, frames)
+        elif ttype == 'DISCARD_TAG':
+            frames.append(('DISCARD',))
+        elif ttype == 'TAG':
+            frames.append(('TAG', tok.value))
+        elif ttype == 'CARET':
+            frames.append(('META_KEY',))
+        elif ttype == 'MAP_NAMESPACE_TAG':
+            self._expect('MAP_START')
+            frames.append(('MAP', 'MAP_OR_SET_END', [], tok.value))
+        else:
             raise EDNDecodeError(tok)
-        return handler(self)
-
-    def _parse_vector(self):
-        self._advance()
-        return ImmutableList(self._parse_seq('VECTOR_END'))
-
-    def _parse_list(self):
-        self._advance()
-        return tuple(self._parse_seq('LIST_END'))
-
-    def _parse_set(self):
-        self._advance()
-        return frozenset(self._parse_seq('MAP_OR_SET_END'))
-
-    def _parse_simple_map(self):
-        self._expect('MAP_START')
-        terms = self._parse_seq('MAP_OR_SET_END')
-        if len(terms) % 2 != 0:
-            raise EDNDecodeError('Even number of terms required for map')
-        return ImmutableDict((terms[i], terms[i + 1]) for i in range(0, len(terms), 2))
-
-    def _parse_namespaced_map(self):
-        ns = self._advance().value
-        m = self._parse_simple_map()
-        return ImmutableDict(
-            (_apply_map_namespace_tag(ns, k), v) for k, v in m.items())
-
-    def _parse_tag(self):
-        tag_name = self._advance().value
-        return _parse_tagged_element(tag_name, self._parse_expr())
-
-    def _parse_metadata(self):
-        self._advance()
-        metadata = self._parse_expr()
-        value = self._parse_expr()
-        return MetadataValue(metadata=metadata, value=value)
-
-
-_PREFIX_HANDLERS = {
-    'VECTOR_START': _Parser._parse_vector,
-    'LIST_START': _Parser._parse_list,
-    'SET_START': _Parser._parse_set,
-    'MAP_START': _Parser._parse_simple_map,
-    'MAP_NAMESPACE_TAG': _Parser._parse_namespaced_map,
-    'TAG': _Parser._parse_tag,
-    'CARET': _Parser._parse_metadata,
-}
 
 
 def parse_all(text, input_encoding='utf-8', debug=False,
