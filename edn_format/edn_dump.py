@@ -93,29 +93,18 @@ def indent_lines(lines, open_sym, close_sym, indent, indent_step):
 
 
 def seq(obj, **kwargs):
-    return [udump(i, **kwargs) for i in obj]
+    return [_udump(i, **kwargs) for i in obj]
 
 
-def udump(obj,
-          string_encoding=DEFAULT_INPUT_ENCODING,
-          keyword_keys=False,
-          sort_keys=False,
-          sort_sets=False,
-          indent=None,
-          indent_step=0):
-    """
-    Dumps a formatted representation of a Python object.
-
-    ``string_encoding`` (defaults to 'utf-8') is the encoding to be used if the
-    object are bytes instead of strings. ``keyword_keys`` when True (defaults
-    to False) converts the keys from a dict from string to keywords.
-    ``sort_keys`` when True (defaults to False) sort dict keys alphabetically.
-    ``sort_sets`` when True (defaults to False) sort sets alphabetically.
-    ``indent`` when set to a positive integer (defaults to None) represents
-    the number of spaces used to indent the object. ``indent_step`` (defaults
-    to 0) represents the current indentation level when ``indent`` is different
-    from None.
-    """
+def _udump(obj,
+           string_encoding=DEFAULT_INPUT_ENCODING,
+           keyword_keys=False,
+           sort_keys=False,
+           sort_sets=False,
+           indent=None,
+           indent_step=0,
+           default=None,
+           _default_seen=None):
     kwargs = {
         "string_encoding": string_encoding,
         "keyword_keys": keyword_keys,
@@ -123,14 +112,16 @@ def udump(obj,
         "sort_sets": sort_sets,
         "indent": indent,
         "indent_step": indent_step + (indent or 0),
+        "default": default,
+        "_default_seen": _default_seen,
     }
 
     if isinstance(obj, MetadataValue):
         # EDN metadata `^M V`. Both metadata and value serialize at the same
         # nesting depth as the MetadataValue itself (don't bump indent_step).
         same_level = dict(kwargs, indent_step=indent_step)
-        meta_str = udump(obj.metadata, **same_level)
-        value_str = udump(obj.value, **same_level)
+        meta_str = _udump(obj.metadata, **same_level)
+        value_str = _udump(obj.value, **same_level)
         return '^{} {}'.format(meta_str, value_str)
     elif obj is None:
         return 'nil'
@@ -202,9 +193,55 @@ def udump(obj,
         return '#uuid "{}"'.format(obj)
     elif isinstance(obj, TaggedElement):
         return unicode(obj)
+    elif default is not None:
+        obj_id = id(obj)
+        if _default_seen is None:
+            _default_seen = set()
+        if obj_id in _default_seen:
+            raise ValueError("Circular reference detected")
+        _default_seen.add(obj_id)
+        try:
+            same_level = dict(kwargs, indent_step=indent_step,
+                              _default_seen=_default_seen)
+            return _udump(default(obj), **same_level)
+        finally:
+            _default_seen.remove(obj_id)
     raise NotImplementedError(
         u"encountered object of type '{}' for which no known encoding is available: {}".format(
             type(obj), repr(obj)))
+
+
+def udump(obj,
+          string_encoding=DEFAULT_INPUT_ENCODING,
+          keyword_keys=False,
+          sort_keys=False,
+          sort_sets=False,
+          indent=None,
+          indent_step=0,
+          default=None):
+    """
+    Dumps a formatted representation of a Python object.
+
+    ``string_encoding`` (defaults to 'utf-8') is the encoding to be used if the
+    object are bytes instead of strings. ``keyword_keys`` when True (defaults
+    to False) converts the keys from a dict from string to keywords.
+    ``sort_keys`` when True (defaults to False) sort dict keys alphabetically.
+    ``sort_sets`` when True (defaults to False) sort sets alphabetically.
+    ``indent`` when set to a positive integer (defaults to None) represents
+    the number of spaces used to indent the object. ``indent_step`` (defaults
+    to 0) represents the current indentation level when ``indent`` is different
+    from None. ``default`` (defaults to None), if specified, is a callable
+    invoked for objects that cannot otherwise be serialized; it should return
+    an EDN-serializable object or raise an exception.
+    """
+    return _udump(obj,
+                  string_encoding=string_encoding,
+                  keyword_keys=keyword_keys,
+                  sort_keys=sort_keys,
+                  sort_sets=sort_sets,
+                  indent=indent,
+                  indent_step=indent_step,
+                  default=default)
 
 
 def dump(obj,
@@ -213,13 +250,15 @@ def dump(obj,
          keyword_keys=False,
          sort_keys=False,
          sort_sets=False,
-         indent=None):
+         indent=None,
+         default=None):
     outcome = udump(obj,
                     string_encoding=string_encoding,
                     keyword_keys=keyword_keys,
                     sort_keys=sort_keys,
                     sort_sets=sort_sets,
-                    indent=indent)
+                    indent=indent,
+                    default=default)
     if _PY3:
         return outcome
     return outcome.encode(output_encoding)
