@@ -21,7 +21,7 @@ Check Python warnings with:
 
 Run a linter over the code with:
 
-    flake8 --max-line-length=100 --exclude=parsetab.py .
+    flake8 --max-line-length=100 .
 
 ## Release a new version with GitHub ##
 
