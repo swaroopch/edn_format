@@ -1,6 +1,0 @@
--r requirements.txt
-
-flake8
-python-language-server[all]
-wheel
-twine
