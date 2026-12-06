@@ -1,14 +1,5 @@
 # Contributing to edn\_format #
 
-## Setup ##
-
-If you have [Docker installed](https://docs.docker.com/install/#supported-platforms):
-
-``` shell
-docker build -t swaroopch/edn_format .
-docker run --rm -v $PWD:/app swaroopch/edn_format python tests.py
-```
-
 ## Tests ##
 
 Run unit tests with:
