@@ -1,5 +1,15 @@
 # `edn_format` Changelog
 
+## v0.9.0 (2026/12/06)
+
+* Replace `ply` with a dependency-free Python stdlib lexer and explicit-stack
+  iterative parser, removing `ply` from `requirements.txt` and supporting deeply
+  nested structures without hitting `RecursionError` (#100, closes #99)
+* Add `to_python()` helper to convert parsed EDN objects to plain Python types (#101)
+* Add optional `default` callback to `dumps()` and `udump()` for serializing
+  custom Python objects (#102)
+* Test on Python 3.14, 3.15, and 3.16-dev (#98, #103)
+
 ## v0.8.0 (2026/06/17)
 
 * Add support for EDN metadata (`^{...} value`). A new `MetadataValue` class
