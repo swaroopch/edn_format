@@ -595,8 +595,8 @@ class EdnTest(unittest.TestCase):
             ('[42]', '[42 #_ {:a [1 2 3 4] true false 1 #inst "2017"}]'),
             ('#{1}', '#{1 #_foo}'),
             ('"#_ foo"', '"#_ foo"'),
-            (r'[\# _]', r'[\#_]'),
-            ('[_]', r'[#_\#_]'),
+            (r'[\# _]', r'[\# _]'),
+            ('[_]', r'[#_\# _]'),
             ('[1]', '[1 #_\n\n42]'),
             ('{}', '{#_ 1}'),
         ):
@@ -675,7 +675,6 @@ class EdnTest(unittest.TestCase):
     def test_parser_edge_cases(self):
         import decimal
 
-        self.check_parse_all([0, 1], "01")
         self.check_parse(-26, "-0x1a")
         self.check_parse(255, "+0xFF")
         self.check_parse(decimal.Decimal("1e-5"), "1e-5M")
@@ -1087,6 +1086,66 @@ class DumpDefaultTest(unittest.TestCase):
                 with self.assertRaises(ValueError) as ctx:
                     dumps(obj, default=encoder)
                 self.assertIn("Circular reference", str(ctx.exception))
+
+
+class TokenBoundaryTest(unittest.TestCase):
+    def test_rejects_malformed_tokens(self):
+        cases = (
+            ('digits then letters', '123abc'),
+            ('ordinal', '1st place'),
+            ('date-like bare token', '2026-12-09'),
+            ('float then letters', '3.14junk'),
+            ('float with two dots', '3.14.15'),
+            ('float with double M', '1.0MM'),
+            ('leading-zero octal-like', '007'),
+            ('leading-zero int', '01'),
+            ('signed leading-zero int', '-01'),
+            ('negative int then letters', '-123abc'),
+            ('positive int then letters', '+123abc'),
+            ('negative float then letters', '-3.14junk'),
+            ('leading dot float', '.5'),
+            ('bigint then digits', '123N456'),
+            ('invalid hex digit', '0x1G'),
+            ('uppercase 0X prefix', '0X1'),
+            ('ratio then letters', '1/2abc'),
+            ('double slash ratio', '1/2/3'),
+            ('short unicode char', r'\u123'),
+            ('5-digit unicode char', r'\u12345'),
+            ('non-hex unicode char', r'\uZZZZ'),
+            ('named char with suffix', r'\newlinefoo'),
+            ('multi-char literal', r'\foo'),
+            ('two-char literal', r'\ab'),
+            ('char followed by symbol char', r'[\#_]'),
+            ('symbolic value with suffix', '##Infinit'),
+            ('multi-slash symbol', 'foo/bar/baz'),
+            ('trailing-slash symbol', 'foo/'),
+            ('leading-slash symbol', '/foo'),
+            ('multi-slash keyword', ':a/b/c'),
+            ('multi-slash tag', '#a/b/c 1'),
+        )
+        for label, bad_input in cases:
+            with self.subTest(case=label, input=bad_input):
+                with self.assertRaises(EDNDecodeError):
+                    loads(bad_input)
+
+    def test_valid_tokens_adjacent_to_delimiters(self):
+        self.assertEqual([123], loads('[123]'))
+        self.assertEqual((3.14,), loads('(3.14)'))
+        self.assertEqual({Keyword('a'): 1}, loads('{:a 1}'))
+        self.assertEqual([1, 2], loads('[1,2]'))
+        self.assertEqual(1, loads('1;comment'))
+        self.assertEqual([1, 'a'], loads('[1"a"]'))
+        self.assertEqual([Char('a'), Char('b')], loads(r'[\a\b]'))
+        self.assertEqual(
+            [1, MetadataValue(ImmutableDict({Keyword('a'): 1}), ImmutableList([]))],
+            loads('[1^{:a 1}[]]'),
+        )
+        self.assertEqual(datetime.date(2020, 1, 1), loads('#inst"2020-01-01"'))
+        self.assertEqual([float('inf')], loads('[##Inf]'))
+        self.assertEqual(
+            [Symbol('-'), Symbol('+'), Symbol('.'), Symbol('-foo'), Symbol('+bar'), Symbol('.baz')],
+            loads('[- + . -foo +bar .baz]'),
+        )
 
 
 if __name__ == "__main__":
