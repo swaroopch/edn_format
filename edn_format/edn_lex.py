@@ -163,17 +163,20 @@ PARTS["all"] = PARTS["non_nums"] + r"\d"
 PARTS["first"] = r"\w*!_?$%&=<>@"
 PARTS["special"] = r"\-+."
 PARTS["start"] = (
-    "(?:[{first}]|[{special}][{non_nums}]|[{special}])"
+    r"(?:(?!\d)[{first}]|[{special}](?!\d))"
 ).format(**PARTS)
+
+# Valid EDN token terminators: EOF, whitespace/comma, comment, brackets, quote, metadata, char.
+_TOKEN_BOUNDARY = r'(?=$|[\s,\[\](){}";^\\])'
 
 SYMBOL = (
     r"(?:{start}[{all}]*\/[{all}]+|\/|{start}[{all}]*)"
-).format(**PARTS)
-KEYWORD = r":(?:[{all}]+\/[{all}]+|[{all}]+)".format(**PARTS)
+).format(**PARTS) + _TOKEN_BOUNDARY
+KEYWORD = r":(?:[{all}]+\/[{all}]+|[{all}]+)".format(**PARTS) + _TOKEN_BOUNDARY
 # https://github.com/edn-format/edn/issues/30#issuecomment-8540641
-TAG = r"#[a-zA-Z](?:[{all}]*\/[{all}]+|[{all}]*)".format(**PARTS)
+TAG = r"#[a-zA-Z](?:[{all}]*\/[{all}]+|[{all}]*)".format(**PARTS) + _TOKEN_BOUNDARY
 # https://clojure.org/reference/reader#_maps
-MAP_NAMESPACE_TAG = r"#:[{all}]+".format(**PARTS)
+MAP_NAMESPACE_TAG = r"#:[{all}]+".format(**PARTS) + _TOKEN_BOUNDARY
 
 _SYMBOLIC_VALUES = {
     "##Inf": float("inf"),
@@ -255,14 +258,14 @@ _CONVERTERS = {
 # WHITESPACE vs CHAR, DISCARD_TAG/MAP_NAMESPACE_TAG/SYMBOLIC_VALUE vs TAG) come first.
 _TOKEN_SPECS = (
     ('IGNORE', r'[ \t\n,]+|;[^\n]*'),
-    ('SYMBOLIC_VALUE', r'##(?:-Inf|Inf|NaN)'),
-    ('WHITESPACE', r'\\(?:newline|return|space|tab)'),
-    ('CHAR', r'\\u[0-9A-Fa-f]{4}|\\[!-~\w]'),
+    ('SYMBOLIC_VALUE', r'##(?:-Inf|Inf|NaN)' + _TOKEN_BOUNDARY),
+    ('WHITESPACE', r'\\(?:newline|return|space|tab)' + _TOKEN_BOUNDARY),
+    ('CHAR', r'(?:\\u[0-9A-Fa-f]{4}|\\[!-~\w])' + _TOKEN_BOUNDARY),
     ('STRING', r'"[^"\\]*(?:\\.[^"\\]*)*"'),
-    ('FLOAT', r'[+-]?\d+(?:(?:\.\d+(?:[eE][+-]?\d+)?|[eE][+-]?\d+)M?|M)'),
-    ('RATIO', r'-?\d+/\d+'),
-    ('INTEGER', r'[+-]?(?:0(?!x)|[1-9]\d*)N?'),
-    ('HEX_INTEGER', r'[+-]?0x[0-9A-Fa-f]+'),
+    ('FLOAT', r'[+-]?\d+(?:(?:\.\d+(?:[eE][+-]?\d+)?|[eE][+-]?\d+)M?|M)' + _TOKEN_BOUNDARY),
+    ('RATIO', r'-?\d+/\d+' + _TOKEN_BOUNDARY),
+    ('INTEGER', r'[+-]?(?:0(?!x)|[1-9]\d*)N?' + _TOKEN_BOUNDARY),
+    ('HEX_INTEGER', r'[+-]?0x[0-9A-Fa-f]+' + _TOKEN_BOUNDARY),
     ('DISCARD_TAG', r'#_'),
     ('TAG', TAG),
     ('MAP_NAMESPACE_TAG', MAP_NAMESPACE_TAG),
