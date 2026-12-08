@@ -1,9 +1,6 @@
 # -*- coding: utf-8 -*-
 from __future__ import absolute_import, division, print_function, unicode_literals
 
-# proper unicode escaping
-# see http://stackoverflow.com/a/24519338
-import codecs
 import decimal
 import fractions
 import re
@@ -12,24 +9,43 @@ from .exceptions import EDNDecodeError
 from .immutable_dict import ImmutableDict
 from .char import Char
 
-from .compat import unicode, _bytes
+from .compat import unicode, _bytes, unichr
 
 
-ESCAPE_SEQUENCE_RE = re.compile(r'''
-    ( \\U........      # 8-digit hex escapes
-    | \\u....          # 4-digit hex escapes
-    | \\x..            # 2-digit hex escapes
-    | \\[0-7]{1,3}     # Octal escapes
-    | \\N\{[^}]+\}     # Unicode characters by name
-    | \\[\\'"abfnrtv]  # Single-character escapes
-    )''', re.UNICODE | re.VERBOSE)
+_STRING_ESCAPES = {
+    't': '\t',
+    'r': '\r',
+    'n': '\n',
+    '\\': '\\',
+    '"': '"',
+    'b': '\b',
+    'f': '\f',
+}
+
+_STRING_ESCAPE_RE = re.compile(
+    r'\\(?:u([Dd][89ABab][0-9A-Fa-f]{2})\\u([Dd][C-Fc-f][0-9A-Fa-f]{2})'
+    r'|u([0-9A-Fa-f]{4})'
+    r'|(.|$))',
+    re.DOTALL,
+)
 
 
 def decode_escapes(s):
     def decode_match(match):
-        return codecs.decode(match.group(0), 'unicode-escape')
+        hi, lo, bmp, simple = match.groups()
+        if hi is not None:
+            cp = 0x10000 + ((int(hi, 16) - 0xD800) << 10) + (int(lo, 16) - 0xDC00)
+            return unichr(cp)
+        if bmp is not None:
+            cp = int(bmp, 16)
+            if 0xD800 <= cp <= 0xDFFF:
+                raise EDNDecodeError('Lone surrogate in string: \\u{}'.format(bmp))
+            return unichr(cp)
+        if simple in _STRING_ESCAPES:
+            return _STRING_ESCAPES[simple]
+        raise EDNDecodeError('Unsupported escape character: \\{}'.format(simple))
 
-    return ESCAPE_SEQUENCE_RE.sub(decode_match, s)
+    return _STRING_ESCAPE_RE.sub(decode_match, s)
 
 
 class BaseEdnType(object):

@@ -1089,5 +1089,70 @@ class DumpDefaultTest(unittest.TestCase):
                 self.assertIn("Circular reference", str(ctx.exception))
 
 
+class StringEscapeTest(unittest.TestCase):
+    def test_supported_single_char_escapes(self):
+        expected = '\t\r\n\\"\b\f'
+        parsed = loads(r'"\t\r\n\\\"\b\f"')
+        self.assertEqual(expected, parsed)
+        self.assertEqual(expected, loads(dumps(parsed)))
+
+    def test_bmp_unicode_escapes_and_escaped_backslash(self):
+        self.assertEqual(u'A\u03bb\\u0041', loads(r'"\u0041\u03bB\\u0041"'))
+
+    def test_valid_surrogate_pairs(self):
+        expected = u'\U0001f600'
+        for raw in (r'"\uD83D\uDE00"', r'"\ud83d\ude00"'):
+            with self.subTest(raw=raw):
+                parsed = loads(raw)
+                self.assertEqual(expected, parsed)
+                dumped = dumps(parsed)
+                dumped.encode('utf-8')
+                self.assertEqual(expected, loads(dumped))
+
+    def test_rejects_non_edn_and_malformed_escapes(self):
+        cases = (
+            ('hex escape', r'"\x41"'),
+            ('octal escape', r'"\101"'),
+            ('null octal escape', r'"\0"'),
+            ('named unicode escape', r'"\N{LATIN SMALL LETTER A}"'),
+            ('8-digit unicode', r'"\U00000041"'),
+            ('bell escape', r'"\a"'),
+            ('vertical tab escape', r'"\v"'),
+            ('single-quote escape', r'"\'"'),
+            ('unknown escape', r'"\q"'),
+            ('truncated unicode', r'"\u12"'),
+            ('non-hex unicode', r'"\uZZZZ"'),
+        )
+        for label, raw in cases:
+            with self.subTest(case=label, raw=raw):
+                with self.assertRaises(EDNDecodeError):
+                    loads(raw)
+
+    def test_rejects_lone_and_misordered_surrogates(self):
+        cases = (
+            ('lone high surrogate', r'"\ud800"'),
+            ('lone low surrogate', r'"\udfff"'),
+            ('high surrogate + BMP char', r'"\uD83D\u0041"'),
+            ('reversed surrogate pair', r'"\uDE00\uD83D"'),
+            ('escaped backslash + low surrogate', r'"\\uD83D\uDE00"'),
+        )
+        for label, raw in cases:
+            with self.subTest(case=label, raw=raw):
+                with self.assertRaises(EDNDecodeError):
+                    loads(raw)
+
+    def test_dumps_escapes_lone_surrogates(self):
+        cases = (
+            (u'\ud800', r'"\ud800"'),
+            (u'\udfff', r'"\udfff"'),
+            (u'a\ud800b\udfffc', r'"a\ud800b\udfffc"'),
+        )
+        for raw, expected in cases:
+            with self.subTest(expected=expected):
+                dumped = dumps(raw)
+                self.assertEqual(expected, dumped)
+                self.assertIsInstance(dumped.encode('utf-8'), bytes)
+
+
 if __name__ == "__main__":
     unittest.main()
