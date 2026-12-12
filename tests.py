@@ -277,6 +277,14 @@ class EdnTest(unittest.TestCase):
         self.assertIn(Keyword("b"), step4)
         self.assertIn((1, 2, 3), step4)
 
+    def test_parse_inst_offset_and_fraction(self):
+        # The #inst element is an RFC 3339 timestamp: keep its offset and
+        # its fractional seconds.
+        self.check_parse(
+            datetime.datetime(1985, 4, 12, 23, 20, 50, 520000,
+                              tzinfo=pytz.FixedOffset(-7 * 60)),
+            '#inst "1985-04-12T23:20:50.52-07:00"')
+
     def test_round_trip_inst_short(self):
         step1 = '#inst "2011"'
         step2 = loads(step1)
