@@ -1089,5 +1089,45 @@ class DumpDefaultTest(unittest.TestCase):
                 self.assertIn("Circular reference", str(ctx.exception))
 
 
+class StrictDuplicateTest(unittest.TestCase):
+    def test_default_mode_preserves_duplicates(self):
+        cases = (
+            ('duplicate map key', '{:a 1 :a 2}', ImmutableDict({Keyword('a'): 2})),
+            ('namespaced map clash', '#:a{:x 1 :a/x 2}', ImmutableDict({Keyword('a/x'): 2})),
+            ('duplicate set element', '#{1 2 1}', frozenset([1, 2])),
+        )
+        for label, text, expected in cases:
+            with self.subTest(case=label, text=text):
+                self.assertEqual(expected, loads(text))
+
+    def test_strict_mode_rejects_duplicates(self):
+        cases = (
+            ('duplicate map key', '{:a 1 :a 2}', 'Duplicate key'),
+            ('nested duplicate key', '[{:a 1 :a 2}]', 'Duplicate key'),
+            ('namespaced map clash', '#:a{:x 1 :a/x 2}', 'Duplicate key'),
+            ('duplicate set element', '#{1 2 1}', 'Duplicate set element'),
+        )
+        for label, text, expected_msg in cases:
+            with self.subTest(case=label, text=text):
+                with self.assertRaises(EDNDecodeError) as ctx:
+                    loads(text, strict=True)
+                self.assertIn(expected_msg, str(ctx.exception))
+
+    def test_strict_mode_accepts_unique_and_discarded_duplicates(self):
+        self.assertEqual(
+            ImmutableDict({Keyword('a'): 1, Keyword('b'): 2}),
+            loads('{:a 1 :b 2}', strict=True),
+        )
+        self.assertEqual(frozenset([1, 2, 3]), loads('#{1 2 3}', strict=True))
+        self.assertEqual(
+            ImmutableDict({Keyword('a'): 1}),
+            loads('{:a 1 #_ :a #_ 2}', strict=True),
+        )
+
+    def test_loads_all_forwards_strict(self):
+        with self.assertRaises(EDNDecodeError):
+            edn_parse.parse_all('1 {:a 1 :a 2}', strict=True)
+
+
 if __name__ == "__main__":
     unittest.main()
