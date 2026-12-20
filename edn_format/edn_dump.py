@@ -50,7 +50,9 @@ def unicode_escape(string):
     """Return a edn representation of a Python string"""
     def replace(match):
         ch = match.group(0)
-        return ESCAPE_DCT.get(ch) or '\\u{0:04x}'.format(ord(ch))
+        if ch in ESCAPE_DCT:
+            return ESCAPE_DCT[ch]
+        raise ValueError('Lone surrogate in string: \\u{0:04x}'.format(ord(ch)))
     return '"' + ESCAPE.sub(replace, string) + '"'
 
 

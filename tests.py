@@ -1141,17 +1141,16 @@ class StringEscapeTest(unittest.TestCase):
                 with self.assertRaises(EDNDecodeError):
                     loads(raw)
 
-    def test_dumps_escapes_lone_surrogates(self):
+    def test_dumps_rejects_lone_surrogates(self):
         cases = (
-            (u'\ud800', r'"\ud800"'),
-            (u'\udfff', r'"\udfff"'),
-            (u'a\ud800b\udfffc', r'"a\ud800b\udfffc"'),
+            ('lone high surrogate', u'\ud800'),
+            ('lone low surrogate', u'\udfff'),
+            ('embedded lone surrogates', u'a\ud800b\udfffc'),
         )
-        for raw, expected in cases:
-            with self.subTest(expected=expected):
-                dumped = dumps(raw)
-                self.assertEqual(expected, dumped)
-                self.assertIsInstance(dumped.encode('utf-8'), bytes)
+        for label, raw in cases:
+            with self.subTest(case=label):
+                with self.assertRaises(ValueError):
+                    dumps(raw)
 
 
 if __name__ == "__main__":
