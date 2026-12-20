@@ -166,8 +166,8 @@ PARTS["start"] = (
     r"(?:(?!\d)[{first}]|[{special}](?!\d))"
 ).format(**PARTS)
 
-# Valid EDN token terminators: EOF, whitespace/comma, comment, brackets, quote, metadata, char.
-_TOKEN_BOUNDARY = r'(?=$|[\s,\[\](){}";^\\])'
+# Valid EDN token terminators: EOF, whitespace/comma, comment, brackets, quote, metadata, char, dispatch.
+_TOKEN_BOUNDARY = r'(?=$|[\s,\[\](){}";^\\#])'
 
 SYMBOL = (
     r"(?:{start}[{all}]*\/[{all}]+|\/|{start}[{all}]*)"

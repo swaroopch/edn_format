@@ -1142,6 +1142,10 @@ class TokenBoundaryTest(unittest.TestCase):
         )
         self.assertEqual(datetime.date(2020, 1, 1), loads('#inst"2020-01-01"'))
         self.assertEqual([float('inf')], loads('[##Inf]'))
+        self.assertEqual([1], loads('[1#_2]'))
+        self.assertEqual([1, frozenset()], loads('[1#{}]'))
+        self.assertEqual([1, float('inf')], loads('[1##Inf]'))
+        self.assertEqual(Symbol('foo#'), loads('foo#'))
         self.assertEqual(
             [Symbol('-'), Symbol('+'), Symbol('.'), Symbol('-foo'), Symbol('+bar'), Symbol('.baz')],
             loads('[- + . -foo +bar .baz]'),
