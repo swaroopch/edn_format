@@ -115,18 +115,30 @@ _OPEN_CONTAINERS = {
 _CLOSE_TYPES = frozenset(('VECTOR_END', 'LIST_END', 'MAP_OR_SET_END'))
 
 
-def _build_container(kind, items, extra):
+def _check_unique(items, error_prefix):
+    seen = set()
+    for item in items:
+        if item in seen:
+            raise EDNDecodeError('{}: {}'.format(error_prefix, item))
+        seen.add(item)
+
+
+def _build_container(kind, items, extra, strict=False):
     if kind == 'VECTOR':
         return ImmutableList(items)
     if kind == 'LIST':
         return tuple(items)
     if kind == 'SET':
+        if strict:
+            _check_unique(items, 'Duplicate set element')
         return frozenset(items)
     if len(items) % 2 != 0:
         raise EDNDecodeError('Even number of terms required for map')
-    pairs = ((items[i], items[i + 1]) for i in range(0, len(items), 2))
+    pairs = [(items[i], items[i + 1]) for i in range(0, len(items), 2)]
     if extra is not None:
-        pairs = ((_apply_map_namespace_tag(extra, k), v) for k, v in pairs)
+        pairs = [(_apply_map_namespace_tag(extra, k), v) for k, v in pairs]
+    if strict:
+        _check_unique((k for k, _ in pairs), 'Duplicate key')
     return ImmutableDict(pairs)
 
 
@@ -151,18 +163,19 @@ def _deliver(frames, val):
             return
 
 
-def _close_container(tok, frames):
+def _close_container(tok, frames, strict=False):
     top = frames[-1]
     if len(top) < 3 or top[1] != tok.type:
         raise EDNDecodeError(tok)
     kind, _, items, extra = frames.pop()
-    _deliver(frames, _build_container(kind, items, extra))
+    _deliver(frames, _build_container(kind, items, extra, strict=strict))
 
 
 class _Parser(object):
-    def __init__(self, tokens):
+    def __init__(self, tokens, strict=False):
         self._tokens = list(tokens)
         self._pos = 0
+        self._strict = strict
 
     def _advance(self):
         tok = self._tokens[self._pos]
@@ -193,7 +206,7 @@ class _Parser(object):
             kind, end_type = _OPEN_CONTAINERS[ttype]
             frames.append((kind, end_type, [], None))
         elif ttype in _CLOSE_TYPES:
-            _close_container(tok, frames)
+            _close_container(tok, frames, strict=self._strict)
         elif ttype == 'DISCARD_TAG':
             frames.append(('DISCARD',))
         elif ttype == 'TAG':
@@ -208,16 +221,19 @@ class _Parser(object):
 
 
 def parse_all(text, input_encoding='utf-8', debug=False,
-              write_ply_tables=True):
+              write_ply_tables=True, strict=False):
     """
     Parse all objects from the text and return a (possibly empty) list.
+
+    If ``strict`` is true, duplicate keys in maps and duplicate elements in
+    sets raise ``EDNDecodeError``.
 
     ``debug`` and ``write_ply_tables`` are accepted for backwards
     compatibility and ignored.
     """
     if not isinstance(text, unicode):
         text = text.decode(input_encoding)
-    return _Parser(lex(text)).parse_all()
+    return _Parser(lex(text), strict=strict).parse_all()
 
 
 def parse(text, **kwargs):
