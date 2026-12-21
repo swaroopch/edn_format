@@ -1135,6 +1135,9 @@ class StringEscapeTest(unittest.TestCase):
             ('high surrogate + BMP char', r'"\uD83D\u0041"'),
             ('reversed surrogate pair', r'"\uDE00\uD83D"'),
             ('escaped backslash + low surrogate', r'"\\uD83D\uDE00"'),
+            ('raw lone high surrogate', u'"\ud800"'),
+            ('raw lone low surrogate', u'"\udfff"'),
+            ('raw surrogate pair', u'"\ud83d\ude00"'),
         )
         for label, raw in cases:
             with self.subTest(case=label, raw=raw):

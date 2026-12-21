@@ -25,14 +25,15 @@ _STRING_ESCAPES = {
 _STRING_ESCAPE_RE = re.compile(
     r'\\(?:u([Dd][89ABab][0-9A-Fa-f]{2})\\u([Dd][C-Fc-f][0-9A-Fa-f]{2})'
     r'|u([0-9A-Fa-f]{4})'
-    r'|(.|$))',
+    r'|(.|$))'
+    r'|([\ud800-\udfff])',
     re.DOTALL,
 )
 
 
 def decode_escapes(s):
     def decode_match(match):
-        hi, lo, bmp, simple = match.groups()
+        hi, lo, bmp, simple, raw_surrogate = match.groups()
         if hi is not None:
             cp = 0x10000 + ((int(hi, 16) - 0xD800) << 10) + (int(lo, 16) - 0xDC00)
             return unichr(cp)
@@ -41,6 +42,8 @@ def decode_escapes(s):
             if 0xD800 <= cp <= 0xDFFF:
                 raise EDNDecodeError('Lone surrogate in string: \\u{}'.format(bmp))
             return unichr(cp)
+        if raw_surrogate is not None:
+            raise EDNDecodeError('Lone surrogate in string: \\u{0:04x}'.format(ord(raw_surrogate)))
         if simple in _STRING_ESCAPES:
             return _STRING_ESCAPES[simple]
         raise EDNDecodeError('Unsupported escape character: \\{}'.format(simple))
