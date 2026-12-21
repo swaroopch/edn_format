@@ -1116,12 +1116,18 @@ class TokenBoundaryTest(unittest.TestCase):
             ('multi-char literal', r'\foo'),
             ('two-char literal', r'\ab'),
             ('char followed by symbol char', r'[\#_]'),
+            ('char followed by set dispatch', r'[\a#{}]'),
+            ('char followed by tag dispatch', r'[\a#inst "2020-01-01"]'),
             ('symbolic value with suffix', '##Infinit'),
+            ('symbolic value followed by dispatch', '[##Inf#{}]'),
             ('multi-slash symbol', 'foo/bar/baz'),
+            ('multi-slash symbol with dispatch', '[foo/bar#my/tag 1]'),
             ('trailing-slash symbol', 'foo/'),
             ('leading-slash symbol', '/foo'),
             ('multi-slash keyword', ':a/b/c'),
+            ('multi-slash keyword with dispatch', '[:a/b#my/tag 1]'),
             ('multi-slash tag', '#a/b/c 1'),
+            ('multi-slash tag with dispatch', '[#a/b#c/d 1]'),
         )
         for label, bad_input in cases:
             with self.subTest(case=label, input=bad_input):
@@ -1146,6 +1152,8 @@ class TokenBoundaryTest(unittest.TestCase):
         self.assertEqual([1, frozenset()], loads('[1#{}]'))
         self.assertEqual([1, float('inf')], loads('[1##Inf]'))
         self.assertEqual(Symbol('foo#'), loads('foo#'))
+        self.assertEqual(Symbol('foo#_2'), loads('foo#_2'))
+        self.assertEqual([Symbol('foo#'), {}], loads('[foo#{}]'))
         self.assertEqual(
             [Symbol('-'), Symbol('+'), Symbol('.'), Symbol('-foo'), Symbol('+bar'), Symbol('.baz')],
             loads('[- + . -foo +bar .baz]'),

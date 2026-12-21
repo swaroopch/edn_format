@@ -166,8 +166,10 @@ PARTS["start"] = (
     r"(?:(?!\d)[{first}]|[{special}](?!\d))"
 ).format(**PARTS)
 
-# Valid EDN token terminators: EOF, whitespace/comma, comment, brackets, quote, metadata, char, dispatch.
-_TOKEN_BOUNDARY = r'(?=$|[\s,\[\](){}";^\\#])'
+# Valid EDN token terminators: EOF, whitespace/comma, comment, brackets, quote, metadata, char.
+_TOKEN_BOUNDARY = r'(?=$|[\s,\[\](){}";^\\])'
+# Numbers also terminate at dispatch `#` (matching Clojure's readNumber vs readToken).
+_NUMBER_BOUNDARY = r'(?=$|[\s,\[\](){}";^\\#])'
 
 SYMBOL = (
     r"(?:{start}[{all}]*\/[{all}]+|\/|{start}[{all}]*)"
@@ -262,10 +264,10 @@ _TOKEN_SPECS = (
     ('WHITESPACE', r'\\(?:newline|return|space|tab)' + _TOKEN_BOUNDARY),
     ('CHAR', r'(?:\\u[0-9A-Fa-f]{4}|\\[!-~\w])' + _TOKEN_BOUNDARY),
     ('STRING', r'"[^"\\]*(?:\\.[^"\\]*)*"'),
-    ('FLOAT', r'[+-]?\d+(?:(?:\.\d+(?:[eE][+-]?\d+)?|[eE][+-]?\d+)M?|M)' + _TOKEN_BOUNDARY),
-    ('RATIO', r'-?\d+/\d+' + _TOKEN_BOUNDARY),
-    ('INTEGER', r'[+-]?(?:0(?!x)|[1-9]\d*)N?' + _TOKEN_BOUNDARY),
-    ('HEX_INTEGER', r'[+-]?0x[0-9A-Fa-f]+' + _TOKEN_BOUNDARY),
+    ('FLOAT', r'[+-]?\d+(?:(?:\.\d+(?:[eE][+-]?\d+)?|[eE][+-]?\d+)M?|M)' + _NUMBER_BOUNDARY),
+    ('RATIO', r'-?\d+/\d+' + _NUMBER_BOUNDARY),
+    ('INTEGER', r'[+-]?(?:0(?!x)|[1-9]\d*)N?' + _NUMBER_BOUNDARY),
+    ('HEX_INTEGER', r'[+-]?0x[0-9A-Fa-f]+' + _NUMBER_BOUNDARY),
     ('DISCARD_TAG', r'#_'),
     ('TAG', TAG),
     ('MAP_NAMESPACE_TAG', MAP_NAMESPACE_TAG),
