@@ -24,7 +24,7 @@ DEFAULT_OUTPUT_ENCODING = 'utf-8'
 
 # proper unicode escaping
 # see http://stackoverflow.com/a/24519338
-ESCAPE = re.compile(r'[\x00-\x1f\\"\b\f\n\r\t]', re.UNICODE)
+ESCAPE = re.compile(r'[\x00-\x1f\\"\b\f\n\r\t\ud800-\udfff]', re.UNICODE)
 ESCAPE_DCT = {
     '\\': '\\\\',
     '"': '\\"',
@@ -49,7 +49,10 @@ del __i
 def unicode_escape(string):
     """Return a edn representation of a Python string"""
     def replace(match):
-        return ESCAPE_DCT[match.group(0)]
+        ch = match.group(0)
+        if ch in ESCAPE_DCT:
+            return ESCAPE_DCT[ch]
+        raise ValueError('Lone surrogate in string: \\u{0:04x}'.format(ord(ch)))
     return '"' + ESCAPE.sub(replace, string) + '"'
 
 
