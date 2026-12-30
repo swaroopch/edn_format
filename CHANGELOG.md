@@ -1,5 +1,18 @@
 # `edn_format` Changelog
 
+## v0.10.0 (2026/12/29)
+
+* Add optional `strict=False` parameter to `parse_all()`, `parse()`, `loads()`,
+  and `loads_all()` to reject duplicate map keys (including after map namespace
+  tags) and duplicate set elements with `EDNDecodeError` (#112, addresses #110)
+* Enforce EDN token boundaries in the lexer so malformed numeric, character,
+  symbol, keyword, tag, and symbolic-value tokens raise `EDNDecodeError` instead
+  of silently truncating (#109, fixes #107)
+* Replace Python's `unicode-escape` decoder with an EDN-only string escape
+  decoder and reject lone surrogates (escaped and raw) in `loads()` and
+  `dumps()` (#108, fixes #106)
+* Remove unused top-level build and Docker files
+
 ## v0.9.0 (2026/12/06)
 
 * Replace `ply` with a dependency-free Python stdlib lexer and explicit-stack
