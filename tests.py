@@ -595,8 +595,8 @@ class EdnTest(unittest.TestCase):
             ('[42]', '[42 #_ {:a [1 2 3 4] true false 1 #inst "2017"}]'),
             ('#{1}', '#{1 #_foo}'),
             ('"#_ foo"', '"#_ foo"'),
-            (r'[\# _]', r'[\#_]'),
-            ('[_]', r'[#_\#_]'),
+            (r'[\# _]', r'[\# _]'),
+            ('[_]', r'[#_\# _]'),
             ('[1]', '[1 #_\n\n42]'),
             ('{}', '{#_ 1}'),
         ):
@@ -675,7 +675,6 @@ class EdnTest(unittest.TestCase):
     def test_parser_edge_cases(self):
         import decimal
 
-        self.check_parse_all([0, 1], "01")
         self.check_parse(-26, "-0x1a")
         self.check_parse(255, "+0xFF")
         self.check_parse(decimal.Decimal("1e-5"), "1e-5M")
@@ -1127,6 +1126,145 @@ class StrictDuplicateTest(unittest.TestCase):
     def test_loads_all_forwards_strict(self):
         with self.assertRaises(EDNDecodeError):
             edn_parse.parse_all('1 {:a 1 :a 2}', strict=True)
+
+
+class TokenBoundaryTest(unittest.TestCase):
+    def test_rejects_malformed_tokens(self):
+        cases = (
+            ('digits then letters', '123abc'),
+            ('ordinal', '1st place'),
+            ('date-like bare token', '2026-12-09'),
+            ('float then letters', '3.14junk'),
+            ('float with two dots', '3.14.15'),
+            ('float with double M', '1.0MM'),
+            ('leading-zero octal-like', '007'),
+            ('leading-zero int', '01'),
+            ('signed leading-zero int', '-01'),
+            ('negative int then letters', '-123abc'),
+            ('positive int then letters', '+123abc'),
+            ('negative float then letters', '-3.14junk'),
+            ('leading dot float', '.5'),
+            ('bigint then digits', '123N456'),
+            ('invalid hex digit', '0x1G'),
+            ('uppercase 0X prefix', '0X1'),
+            ('ratio then letters', '1/2abc'),
+            ('double slash ratio', '1/2/3'),
+            ('short unicode char', r'\u123'),
+            ('5-digit unicode char', r'\u12345'),
+            ('non-hex unicode char', r'\uZZZZ'),
+            ('named char with suffix', r'\newlinefoo'),
+            ('multi-char literal', r'\foo'),
+            ('two-char literal', r'\ab'),
+            ('char followed by symbol char', r'[\#_]'),
+            ('char followed by set dispatch', r'[\a#{}]'),
+            ('char followed by tag dispatch', r'[\a#inst "2020-01-01"]'),
+            ('symbolic value with suffix', '##Infinit'),
+            ('symbolic value followed by dispatch', '[##Inf#{}]'),
+            ('multi-slash symbol', 'foo/bar/baz'),
+            ('multi-slash symbol with dispatch', '[foo/bar#my/tag 1]'),
+            ('trailing-slash symbol', 'foo/'),
+            ('leading-slash symbol', '/foo'),
+            ('multi-slash keyword', ':a/b/c'),
+            ('multi-slash keyword with dispatch', '[:a/b#my/tag 1]'),
+            ('multi-slash tag', '#a/b/c 1'),
+            ('multi-slash tag with dispatch', '[#a/b#c/d 1]'),
+        )
+        for label, bad_input in cases:
+            with self.subTest(case=label, input=bad_input):
+                with self.assertRaises(EDNDecodeError):
+                    loads(bad_input)
+
+    def test_valid_tokens_adjacent_to_delimiters(self):
+        self.assertEqual([123], loads('[123]'))
+        self.assertEqual((3.14,), loads('(3.14)'))
+        self.assertEqual({Keyword('a'): 1}, loads('{:a 1}'))
+        self.assertEqual([1, 2], loads('[1,2]'))
+        self.assertEqual(1, loads('1;comment'))
+        self.assertEqual([1, 'a'], loads('[1"a"]'))
+        self.assertEqual([Char('a'), Char('b')], loads(r'[\a\b]'))
+        self.assertEqual(
+            [1, MetadataValue(ImmutableDict({Keyword('a'): 1}), ImmutableList([]))],
+            loads('[1^{:a 1}[]]'),
+        )
+        self.assertEqual(datetime.date(2020, 1, 1), loads('#inst"2020-01-01"'))
+        self.assertEqual([float('inf')], loads('[##Inf]'))
+        self.assertEqual([1], loads('[1#_2]'))
+        self.assertEqual([1, frozenset()], loads('[1#{}]'))
+        self.assertEqual([1, float('inf')], loads('[1##Inf]'))
+        self.assertEqual(Symbol('foo#'), loads('foo#'))
+        self.assertEqual(Symbol('foo#_2'), loads('foo#_2'))
+        self.assertEqual([Symbol('foo#'), {}], loads('[foo#{}]'))
+        self.assertEqual(
+            [Symbol('-'), Symbol('+'), Symbol('.'), Symbol('-foo'), Symbol('+bar'), Symbol('.baz')],
+            loads('[- + . -foo +bar .baz]'),
+        )
+
+
+class StringEscapeTest(unittest.TestCase):
+    def test_supported_single_char_escapes(self):
+        expected = '\t\r\n\\"\b\f'
+        parsed = loads(r'"\t\r\n\\\"\b\f"')
+        self.assertEqual(expected, parsed)
+        self.assertEqual(expected, loads(dumps(parsed)))
+
+    def test_bmp_unicode_escapes_and_escaped_backslash(self):
+        self.assertEqual(u'A\u03bb\\u0041', loads(r'"\u0041\u03bB\\u0041"'))
+
+    def test_valid_surrogate_pairs(self):
+        expected = u'\U0001f600'
+        for raw in (r'"\uD83D\uDE00"', r'"\ud83d\ude00"'):
+            with self.subTest(raw=raw):
+                parsed = loads(raw)
+                self.assertEqual(expected, parsed)
+                dumped = dumps(parsed)
+                dumped.encode('utf-8')
+                self.assertEqual(expected, loads(dumped))
+
+    def test_rejects_non_edn_and_malformed_escapes(self):
+        cases = (
+            ('hex escape', r'"\x41"'),
+            ('octal escape', r'"\101"'),
+            ('null octal escape', r'"\0"'),
+            ('named unicode escape', r'"\N{LATIN SMALL LETTER A}"'),
+            ('8-digit unicode', r'"\U00000041"'),
+            ('bell escape', r'"\a"'),
+            ('vertical tab escape', r'"\v"'),
+            ('single-quote escape', r'"\'"'),
+            ('unknown escape', r'"\q"'),
+            ('truncated unicode', r'"\u12"'),
+            ('non-hex unicode', r'"\uZZZZ"'),
+        )
+        for label, raw in cases:
+            with self.subTest(case=label, raw=raw):
+                with self.assertRaises(EDNDecodeError):
+                    loads(raw)
+
+    def test_rejects_lone_and_misordered_surrogates(self):
+        cases = (
+            ('lone high surrogate', r'"\ud800"'),
+            ('lone low surrogate', r'"\udfff"'),
+            ('high surrogate + BMP char', r'"\uD83D\u0041"'),
+            ('reversed surrogate pair', r'"\uDE00\uD83D"'),
+            ('escaped backslash + low surrogate', r'"\\uD83D\uDE00"'),
+            ('raw lone high surrogate', u'"\ud800"'),
+            ('raw lone low surrogate', u'"\udfff"'),
+            ('raw surrogate pair', u'"\ud83d\ude00"'),
+        )
+        for label, raw in cases:
+            with self.subTest(case=label, raw=raw):
+                with self.assertRaises(EDNDecodeError):
+                    loads(raw)
+
+    def test_dumps_rejects_lone_surrogates(self):
+        cases = (
+            ('lone high surrogate', u'\ud800'),
+            ('lone low surrogate', u'\udfff'),
+            ('embedded lone surrogates', u'a\ud800b\udfffc'),
+        )
+        for label, raw in cases:
+            with self.subTest(case=label):
+                with self.assertRaises(ValueError):
+                    dumps(raw)
 
 
 if __name__ == "__main__":
