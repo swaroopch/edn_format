@@ -1,5 +1,10 @@
 # `edn_format` Changelog
 
+## v0.11.1 (2027/01/01)
+
+* Accept carriage returns as whitespace so `loads()` and `loads_all()` can
+  parse EDN with Windows line endings (#115, by @FilipNowakowicz)
+
 ## v0.11.0 (2027/01/01)
 
 * **Breaking:** Raise `EDNDecodeError` (a `ValueError` subclass) instead of
