@@ -657,7 +657,10 @@ class EdnTest(unittest.TestCase):
         self.assertEqual("Alex", cat.name)
 
         remove_tag("cat")
-        self.assertRaises(NotImplementedError, lambda: loads("#cat \"Alex\""))
+        with self.assertRaises(EDNDecodeError) as ctx:
+            loads("#cat \"Alex\"")
+        self.assertEqual(
+            "Don't know how to handle tag cat", str(ctx.exception))
 
         add_tag("cat", Cat)
         cat = loads("#cat \"Alex\"")
