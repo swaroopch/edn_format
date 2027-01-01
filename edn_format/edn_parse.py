@@ -101,8 +101,8 @@ def _parse_tagged_element(tag_name, element):
         return uuid.UUID(element)
     if tag_name in _serializers:
         return _serializers[tag_name](element)
-    raise NotImplementedError(
-        u"Don't know how to handle tag ImmutableDict({})".format(tag_name))
+    raise EDNDecodeError(
+        u"Don't know how to handle tag {}".format(tag_name))
 
 
 _OPEN_CONTAINERS = {
