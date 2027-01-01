@@ -1,5 +1,12 @@
 # `edn_format` Changelog
 
+## v0.10.1 (2027/01/01)
+
+* Make `Symbol` and `Keyword` (`BaseEdnType`) sortable via `@functools.total_ordering`
+  so `dumps(..., sort_sets=True)` works on sets of symbols and keywords, and hash
+  by `(self._type.__name__, self._name)` instead of class object identity for
+  deterministic cross-process hashing (#113, by @anonymouzz)
+
 ## v0.10.0 (2026/12/29)
 
 * Add optional `strict=False` parameter to `parse_all()`, `parse()`, `loads()`,
