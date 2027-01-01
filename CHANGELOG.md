@@ -1,5 +1,12 @@
 # `edn_format` Changelog
 
+## v0.11.0 (2027/01/01)
+
+* **Breaking:** Raise `EDNDecodeError` (a `ValueError` subclass) instead of
+  `NotImplementedError` when `loads()` / `loads_all()` encounters an unknown
+  EDN tag, and remove the stale `ImmutableDict(...)` literal from the error
+  message (#114, by @anonymouzz)
+
 ## v0.10.1 (2027/01/01)
 
 * Make `Symbol` and `Keyword` (`BaseEdnType`) sortable via `@functools.total_ordering`
