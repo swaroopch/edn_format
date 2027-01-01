@@ -687,6 +687,7 @@ class EdnTest(unittest.TestCase):
         self.check_parse(decimal.Decimal("1.5e+2"), "1.5e+2M")
         self.check_parse(decimal.Decimal("0"), "0M")
         self.check_parse([1, 2], "[1 ; comment\n 2] ; eof comment")
+        self.check_parse([1, 2, 3], "[1\r\n 2 ; comment\r\n 3]\r\n")
         self.check_parse([Keyword("a"), 1], b"[:a 1]")
         self.check_parse(datetime.date(2020, 1, 1), '#inst #_ "bad" "2020-01-01"')
         self.check_parse(

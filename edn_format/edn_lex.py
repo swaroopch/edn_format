@@ -287,7 +287,7 @@ _CONVERTERS = {
 # Order is significant: more specific patterns (e.g. FLOAT vs RATIO vs INTEGER,
 # WHITESPACE vs CHAR, DISCARD_TAG/MAP_NAMESPACE_TAG/SYMBOLIC_VALUE vs TAG) come first.
 _TOKEN_SPECS = (
-    ('IGNORE', r'[ \t\n,]+|;[^\n]*'),
+    ('IGNORE', r'[ \t\r\n,]+|;[^\n]*'),
     ('SYMBOLIC_VALUE', r'##(?:-Inf|Inf|NaN)' + _TOKEN_BOUNDARY),
     ('WHITESPACE', r'\\(?:newline|return|space|tab)' + _TOKEN_BOUNDARY),
     ('CHAR', r'(?:\\u[0-9A-Fa-f]{4}|\\[!-~\w])' + _TOKEN_BOUNDARY),
