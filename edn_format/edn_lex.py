@@ -3,10 +3,10 @@ from __future__ import absolute_import, division, print_function, unicode_litera
 
 import decimal
 import fractions
+import functools
 import re
 
 from .exceptions import EDNDecodeError
-from .immutable_dict import ImmutableDict
 from .char import Char
 
 from .compat import unicode, _bytes, unichr
@@ -51,6 +51,7 @@ def decode_escapes(s):
     return _STRING_ESCAPE_RE.sub(decode_match, s)
 
 
+@functools.total_ordering
 class BaseEdnType(object):
     def __init__(self, name):
         self._name = unicode(name)
@@ -76,7 +77,15 @@ class BaseEdnType(object):
         return '{}({})'.format(self.__class__.__name__, self._name)
 
     def __hash__(self):
-        return ImmutableDict(self.__dict__).__hash__()
+        return hash((self._type.__name__, self._name))
+
+    def __lt__(self, other):
+        if not isinstance(other, BaseEdnType):
+            return NotImplemented
+        return (self._type.__name__, self._name) < (
+            other._type.__name__,
+            other._name,
+        )
 
 
 class Keyword(BaseEdnType):
