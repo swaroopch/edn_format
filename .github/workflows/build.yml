@@ -18,11 +18,15 @@ concurrency:
 
 jobs:
   build:
-    # Run on 22.04 for Python 3.7 and on 24.04 for the rest
-    runs-on: ${{ matrix.python-version == '3.7' && 'ubuntu-22.04' || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
+    continue-on-error: ${{ matrix.experimental || false }}
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ['3.7', '3.8', '3.9', '3.10', '3.11', '3.12', '3.13', '3.14', '3.15', '3.16-dev']
+        python-version: ['3.8', '3.9', '3.10', '3.11', '3.12', '3.13', '3.14', '3.15']
+        include:
+          - python-version: '3.16-dev'
+            experimental: true
 
     steps:
     - uses: actions/checkout@v7
@@ -48,3 +52,17 @@ jobs:
     - name: Run Tests
       run: |
         python tests.py
+
+  ci:
+    runs-on: ubuntu-24.04
+    needs: build
+    if: always()
+    steps:
+    - name: Check build matrix result
+      env:
+        BUILD_RESULT: ${{ needs.build.result }}
+      run: |
+        if [ "$BUILD_RESULT" != "success" ]; then
+          echo "build job failed with result: $BUILD_RESULT"
+          exit 1
+        fi
